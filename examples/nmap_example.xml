@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<nmaprun scanner="nmap" start="1705320000">
+  <host>
+    <address addr="192.168.1.100" addrtype="ipv4"/>
+    <ports>
+      <port protocol="tcp" portid="22">
+        <state state="open"/>
+        <service name="ssh" product="OpenSSH" version="7.4"/>
+        <script id="vulners" output="
+          CVE-2018-15473  5.0  https://vulners.com/cve/CVE-2018-15473
+          CVE-2016-10708  5.0  https://vulners.com/cve/CVE-2016-10708
+        "/>
+      </port>
+      <port protocol="tcp" portid="80">
+        <state state="open"/>
+        <service name="http" product="Apache httpd" version="2.4.6"/>
+        <script id="http-vuln-cve2021-41773" output="
+          VULNERABLE:
+          Apache HTTP Server 2.4.49-2.4.50 Path Traversal
+          State: VULNERABLE
+          IDs:  CVE:CVE-2021-41773
+          Risk factor: High  CVSSv3: 7.5
+        "/>
+      </port>
+      <port protocol="tcp" portid="443">
+        <state state="open"/>
+        <service name="https" product="Apache httpd" version="2.4.6" tunnel="ssl"/>
+        <script id="ssl-heartbleed" output="
+          VULNERABLE:
+          The Heartbleed Bug is a serious vulnerability in OpenSSL
+          State: VULNERABLE
+          Risk: High
+          IDs:  CVE:CVE-2014-0160
+        "/>
+      </port>
+    </ports>
+  </host>
+</nmaprun>

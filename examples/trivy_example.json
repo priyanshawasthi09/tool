@@ -1,0 +1,62 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "nginx:latest",
+  "ArtifactType": "container_image",
+  "Results": [
+    {
+      "Target": "nginx:latest (debian 11.6)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2023-4807",
+          "PkgName": "openssl",
+          "InstalledVersion": "1.1.1n-0+deb11u4",
+          "FixedVersion": "1.1.1n-0+deb11u5",
+          "Severity": "HIGH",
+          "Title": "OpenSSL: Excessive time spent checking DH q parameter value",
+          "Description": "Issue summary: Checking excessively long DH keys or parameters may be very slow. Impact summary: Applications that use the functions DH_check(), DH_check_ex() or EVP_PKEY_param_check() to check a DH key or DH parameters may experience long delays.",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2023-4807",
+          "References": [
+            "https://www.openssl.org/news/secadv/20230919.txt"
+          ],
+          "PublishedDate": "2023-09-19T12:15:00Z",
+          "LastModifiedDate": "2023-09-21T18:42:00Z",
+          "CVSS": {
+            "nvd": {
+              "V3Score": 7.5,
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+            }
+          },
+          "CweIDs": [
+            "CWE-606"
+          ]
+        },
+        {
+          "VulnerabilityID": "CVE-2023-5678",
+          "PkgName": "libssl1.1",
+          "InstalledVersion": "1.1.1n-0+deb11u4",
+          "FixedVersion": "1.1.1n-0+deb11u6",
+          "Severity": "CRITICAL",
+          "Title": "OpenSSL: Potential buffer overflow in SSL handshake",
+          "Description": "A critical buffer overflow vulnerability in OpenSSL SSL handshake processing could allow remote code execution.",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2023-5678",
+          "References": [
+            "https://www.openssl.org/news/secadv/20231101.txt"
+          ],
+          "PublishedDate": "2023-11-01T10:00:00Z",
+          "LastModifiedDate": "2023-11-02T14:30:00Z",
+          "CVSS": {
+            "nvd": {
+              "V3Score": 9.8,
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+            }
+          },
+          "CweIDs": [
+            "CWE-120"
+          ]
+        }
+      ]
+    }
+  ]
+}

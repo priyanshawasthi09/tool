@@ -1,0 +1,357 @@
+# GitHub Actions Workflow for CyberIntel Aggregator
+# 
+# This workflow runs security scans on every push and pull request,
+# generates consolidated intelligence reports, and enforces security gates.
+#
+# Place this file in: .github/workflows/security-scan.yml
+
+name: Security Vulnerability Scan
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Run weekly on Monday at 2 AM UTC
+    - cron: '0 2 * * 1'
+  workflow_dispatch:  # Allow manual trigger
+
+env:
+  SCAN_DIR: security_scans
+  REPORT_FILE: security_report.json
+
+jobs:
+  security-scan:
+    name: Comprehensive Security Scan
+    runs-on: ubuntu-latest
+    
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+      
+      - name: Install CyberIntel Aggregator
+        run: |
+          pip install -r requirements.txt
+      
+      - name: Create scan directory
+        run: mkdir -p ${{ env.SCAN_DIR }}
+      
+      # Trivy Container Scan
+      - name: Run Trivy container scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'image'
+          image-ref: 'myapp:latest'
+          format: 'json'
+          output: '${{ env.SCAN_DIR }}/trivy_image.json'
+        continue-on-error: true
+      
+      # Trivy Filesystem Scan
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'json'
+          output: '${{ env.SCAN_DIR }}/trivy_fs.json'
+        continue-on-error: true
+      
+      # Nuclei Web Scan
+      - name: Run Nuclei scan
+        uses: projectdiscovery/nuclei-action@main
+        with:
+          target: https://staging.example.com
+          output: ${{ env.SCAN_DIR }}/nuclei.json
+        continue-on-error: true
+      
+      # Nmap Network Scan (for staging/test environments)
+      - name: Run Nmap scan
+        if: github.ref != 'refs/heads/main'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nmap
+          nmap -sV --script vuln -oX ${{ env.SCAN_DIR }}/nmap.xml staging.example.com || true
+        continue-on-error: true
+      
+      # Generate Consolidated Report
+      - name: Generate intelligence report
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          python main.py \
+            --input-dir ${{ env.SCAN_DIR }} \
+            --output ${{ env.REPORT_FILE }} \
+            --format both
+      
+      # Parse report metrics
+      - name: Parse report metrics
+        id: metrics
+        run: |
+          CRITICAL=$(jq '.critical_count' ${{ env.REPORT_FILE }})
+          HIGH=$(jq '.high_count' ${{ env.REPORT_FILE }})
+          MEDIUM=$(jq '.medium_count' ${{ env.REPORT_FILE }})
+          KEV=$(jq '.kev_vulnerabilities | length' ${{ env.REPORT_FILE }})
+          TOTAL=$(jq '.total_vulnerabilities' ${{ env.REPORT_FILE }})
+          
+          echo "critical=$CRITICAL" >> $GITHUB_OUTPUT
+          echo "high=$HIGH" >> $GITHUB_OUTPUT
+          echo "medium=$MEDIUM" >> $GITHUB_OUTPUT
+          echo "kev=$KEV" >> $GITHUB_OUTPUT
+          echo "total=$TOTAL" >> $GITHUB_OUTPUT
+          
+          echo "### Security Scan Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Metric | Count |" >> $GITHUB_STEP_SUMMARY
+          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Total Vulnerabilities | $TOTAL |" >> $GITHUB_STEP_SUMMARY
+          echo "| Critical | $CRITICAL |" >> $GITHUB_STEP_SUMMARY
+          echo "| High | $HIGH |" >> $GITHUB_STEP_SUMMARY
+          echo "| Medium | $MEDIUM |" >> $GITHUB_STEP_SUMMARY
+          echo "| KEV | $KEV |" >> $GITHUB_STEP_SUMMARY
+      
+      # Security gate check
+      - name: Security gate check
+        run: |
+          CRITICAL=${{ steps.metrics.outputs.critical }}
+          HIGH=${{ steps.metrics.outputs.high }}
+          KEV=${{ steps.metrics.outputs.kev }}
+          
+          GATE_PASSED=true
+          
+          if [ $CRITICAL -gt 0 ]; then
+            echo "::error::Critical vulnerabilities found: $CRITICAL"
+            GATE_PASSED=false
+          fi
+          
+          if [ $HIGH -gt 5 ]; then
+            echo "::warning::High vulnerabilities exceed threshold: $HIGH > 5"
+          fi
+          
+          if [ $KEV -gt 0 ]; then
+            echo "::error::Known Exploited Vulnerabilities found: $KEV"
+            GATE_PASSED=false
+          fi
+          
+          if [ "$GATE_PASSED" = false ]; then
+            echo "::error::Security gate FAILED"
+            exit 1
+          else
+            echo "::notice::Security gate PASSED"
+          fi
+      
+      # Comment on PR with results
+      - name: Comment on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const fs = require('fs');
+            const report = JSON.parse(fs.readFileSync('${{ env.REPORT_FILE }}', 'utf8'));
+            
+            const critical = report.critical_count;
+            const high = report.high_count;
+            const medium = report.medium_count;
+            const kev = report.kev_vulnerabilities.length;
+            
+            const status = (critical === 0 && kev === 0) ? '✅ PASSED' : '❌ FAILED';
+            
+            let comment = `## Security Scan Results ${status}\n\n`;
+            comment += `| Severity | Count |\n`;
+            comment += `|----------|-------|\n`;
+            comment += `| Critical | ${critical} |\n`;
+            comment += `| High | ${high} |\n`;
+            comment += `| Medium | ${medium} |\n`;
+            comment += `| KEV | ${kev} |\n\n`;
+            
+            if (report.top_critical_items.length > 0) {
+              comment += `### Top Critical Vulnerabilities\n\n`;
+              report.top_critical_items.slice(0, 5).forEach(vuln => {
+                comment += `- **${vuln.cve_id || vuln.title}** (${vuln.severity})\n`;
+                comment += `  - CVSS: ${vuln.cvss_score || 'N/A'}\n`;
+                comment += `  - Asset: ${vuln.affected_asset}\n`;
+                if (vuln.kev_status) comment += `  - ⚠️ In CISA KEV\n`;
+                if (vuln.exploit_available) comment += `  - ⚠️ Public exploit available\n`;
+                comment += `\n`;
+              });
+            }
+            
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+      
+      # Upload reports as artifacts
+      - name: Upload security reports
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: security-reports
+          path: |
+            ${{ env.REPORT_FILE }}
+            security_report.html
+            ${{ env.SCAN_DIR }}/
+          retention-days: 90
+      
+      # Upload to S3 (optional)
+      - name: Upload to S3
+        if: github.ref == 'refs/heads/main'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: us-east-1
+        run: |
+          aws s3 cp ${{ env.REPORT_FILE }} \
+            s3://security-reports/$(date +%Y%m%d)/ || true
+      
+      # Send Slack notification
+      - name: Send Slack notification
+        if: always()
+        uses: slackapi/slack-github-action@v1
+        with:
+          payload: |
+            {
+              "text": "Security Scan Complete",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Security Scan Results*\n*Repository:* ${{ github.repository }}\n*Branch:* ${{ github.ref_name }}\n*Status:* ${{ job.status }}"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Critical:*\n${{ steps.metrics.outputs.critical }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*High:*\n${{ steps.metrics.outputs.high }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Medium:*\n${{ steps.metrics.outputs.medium }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*KEV:*\n${{ steps.metrics.outputs.kev }}"
+                    }
+                  ]
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        continue-on-error: true
+      
+      # Create GitHub Security Advisory for critical CVEs
+      - name: Create security advisories
+        if: steps.metrics.outputs.critical > 0
+        run: |
+          echo "Critical vulnerabilities detected. Review and create security advisories."
+          # This would integrate with GitHub Security Advisories API
+      
+      # Generate SARIF for GitHub Code Scanning
+      - name: Generate SARIF
+        if: always()
+        run: |
+          # Convert report to SARIF format for GitHub Code Scanning
+          python -c "
+          import json
+          report = json.load(open('${{ env.REPORT_FILE }}'))
+          sarif = {
+            'version': '2.1.0',
+            '\$schema': 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json',
+            'runs': [{
+              'tool': {
+                'driver': {
+                  'name': 'CyberIntel Aggregator',
+                  'version': '2.0.0'
+                }
+              },
+              'results': []
+            }]
+          }
+          
+          for vuln in report['vulnerabilities'][:100]:  # Limit to 100
+            result = {
+              'ruleId': vuln.get('cve_id', vuln['title']),
+              'level': 'error' if vuln['severity'] in ['CRITICAL', 'HIGH'] else 'warning',
+              'message': {
+                'text': vuln['title']
+              },
+              'locations': [{
+                'physicalLocation': {
+                  'artifactLocation': {
+                    'uri': vuln['affected_asset']
+                  }
+                }
+              }]
+            }
+            sarif['runs'][0]['results'].append(result)
+          
+          with open('results.sarif', 'w') as f:
+            json.dump(sarif, f, indent=2)
+          "
+      
+      # Upload SARIF to GitHub Code Scanning
+      - name: Upload SARIF to GitHub
+        uses: github/codeql-action/upload-sarif@v2
+        if: always()
+        with:
+          sarif_file: results.sarif
+        continue-on-error: true
+
+  # Separate job for creating Jira tickets
+  create-jira-tickets:
+    name: Create Jira Tickets
+    needs: security-scan
+    runs-on: ubuntu-latest
+    if: needs.security-scan.outputs.critical > 0
+    
+    steps:
+      - name: Download report
+        uses: actions/download-artifact@v3
+        with:
+          name: security-reports
+      
+      - name: Create Jira tickets for critical vulnerabilities
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_PROJECT_KEY: SEC
+        run: |
+          # Extract critical CVEs and create Jira tickets
+          jq -r '.vulnerabilities[] | select(.severity == "CRITICAL") | .cve_id' \
+            security_report.json | while read CVE; do
+            
+            curl -X POST \
+              -H "Authorization: Bearer $JIRA_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "{
+                \"fields\": {
+                  \"project\": {\"key\": \"$JIRA_PROJECT_KEY\"},
+                  \"summary\": \"Critical Vulnerability: $CVE\",
+                  \"description\": \"Critical vulnerability detected in ${{ github.repository }}\",
+                  \"issuetype\": {\"name\": \"Bug\"},
+                  \"priority\": {\"name\": \"Critical\"}
+                }
+              }" \
+              "$JIRA_BASE_URL/rest/api/2/issue/"
+          done

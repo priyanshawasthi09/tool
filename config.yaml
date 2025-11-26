@@ -1,0 +1,51 @@
+# CyberIntel Aggregator Configuration
+
+# Threat Intelligence Sources
+threat_intelligence:
+  nvd:
+    enabled: true
+    api_key: ""  # Optional, but recommended for higher rate limits
+    base_url: "https://services.nvd.nist.gov/rest/json/cves/2.0"
+  
+  epss:
+    enabled: true
+    base_url: "https://api.first.org/data/v1/epss"
+  
+  kev:
+    enabled: true
+    base_url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+  
+  exploitdb:
+    enabled: true
+    base_url: "https://www.exploit-db.com/search"
+  
+  rapid7:
+    enabled: true
+    base_url: "https://www.rapid7.com/db/modules"
+
+# LLM Configuration for Attack Path Reasoning
+llm:
+  provider: "openai"  # openai, anthropic, or local
+  model: "gpt-4"
+  api_key: ""  # Set via environment variable OPENAI_API_KEY
+  temperature: 0.3
+  max_tokens: 2000
+
+# Risk Scoring Weights
+risk_scoring:
+  cvss_weight: 0.30
+  epss_weight: 0.25
+  kev_weight: 0.20
+  exploit_available_weight: 0.15
+  asset_importance_weight: 0.10
+
+# Prioritization
+prioritization:
+  top_critical_count: 10
+  severity_threshold: "HIGH"
+
+# Output
+output:
+  format: "json"  # json, html, pdf
+  include_attack_paths: true
+  include_mitre_mapping: true
